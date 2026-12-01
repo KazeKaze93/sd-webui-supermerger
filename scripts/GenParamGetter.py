@@ -192,5 +192,32 @@ class GenParamGetter(scripts.Script):
                 )
             GenParamGetter.events_assigned = True
 
+def _wire_before_launch():
+    """Add the merge events right after the UI is built, before the server starts.
+
+    Adding Gradio events in on_app_started happens after launch(): a browser tab opened at
+    launch (auto-launch) gets a config without them and an /info with them, and Gradio's
+    client then fails every call from that tab until it is reloaded."""
+    from modules import ui as webui_ui
+
+    built = getattr(webui_ui.create_ui, "_supermerger_original", webui_ui.create_ui)
+
+    def create_ui(*args, **kwargs):
+        demo = built(*args, **kwargs)
+        try:
+            GenParamGetter.get_params_components(demo, None)
+        except Exception as e:
+            print(f"SuperMerger: could not wire events before launch, falling back to app start: {e}")
+        return demo
+
+    create_ui._supermerger_original = built
+    webui_ui.create_ui = create_ui
+
+
 if __package__ == "GenParamGetter":
+    try:
+        _wire_before_launch()
+    except Exception as e:
+        print(f"SuperMerger: create_ui hook unavailable: {e}")
+    # Fallback only: events_assigned keeps the events from being added twice.
     script_callbacks.on_app_started(GenParamGetter.get_params_components)
